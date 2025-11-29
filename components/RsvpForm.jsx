@@ -1,34 +1,56 @@
 "use client";
-
-import { useState } from "react";
-import { supabase } from "../lib/supabaseClient";
-import { useRouter } from "next/navigation";
+import { useState, useEffect } from "react";
+import { useSearchParams } from "next/navigation";
 
 export default function RsvpForm() {
+  const params = useSearchParams();
+  const token = params.get("token") ?? "";
+
   const [name, setName] = useState("");
-  const [guests, setGuests] = useState(1);
   const [coming, setComing] = useState("yes");
+  const [guests, setGuests] = useState(1);
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const router = useRouter();
+  useEffect(() => {
+    // אפשר לקרוא ל־/api/invite?token= לטעון נתונים קודמים
+    async function load() {
+      if (!token) return;
+      const res = await fetch(`/api/invite?token=${token}`);
+      const json = await res.json();
+      if (json.found && json.invitation) {
+        const inv = json.invitation;
+        setName(inv.invitee_name ?? "");
+        if (inv.coming === true) setComing("yes");
+        else if (inv.coming === false) setComing("no");
+        setGuests(inv.guests || 1);
+        setNotes(inv.notes || "");
+      }
+    }
+    load();
+  }, [token]);
 
   async function submitForm() {
     setLoading(true);
-
-    const { error } = await supabase.from("invitations").insert([
-      {
-        name,
-        guests: coming === "yes" ? guests : 0,
-        coming,
-        notes
-      }
-    ]);
-
+    const payload = {
+      token,
+      name,
+      coming: coming === "yes",
+      guests: Number(guests),
+      notes
+    };
+    const res = await fetch("/api/rsvp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const json = await res.json();
     setLoading(false);
-
-    if (!error) router.push("/success");
-    else alert("שגיאה בשליחה");
+    if (json.success) {
+      window.location.href = "/success";
+    } else {
+      alert("שגיאה: " + (json.error || "unknown"));
+    }
   }
 
   return (
